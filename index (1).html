@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPv4 Subnet Calculator</title>
+<style>
+  /* ---------- Design tokens ---------- */
+  :root {
+    --bg: #0a1128;          /* deep navy page background */
+    --panel: #111b3a;       /* raised panels */
+    --card: #16224a;        /* result cards */
+    --line: #23335f;        /* borders */
+    --text: #e8edff;
+    --muted: #93a1cf;
+    --blue: #3d8bff;        /* primary accent */
+    --blue-soft: #1d3a78;
+    --host: #2b3a6b;        /* host-bit colour in the binary strip */
+    --error: #ff7a8a;
+    --ok: #4cd6a0;
+    --ui: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: radial-gradient(1200px 500px at 50% -10%, #14235a 0%, var(--bg) 60%);
+    color: var(--text); font-family: var(--ui); line-height: 1.5;
+    padding: 32px 16px 48px;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); margin: 0 0 6px; letter-spacing: -0.02em; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 60ch; }
+
+  /* ---------- Input panel ---------- */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  .form { display: grid; grid-template-columns: 1fr 160px auto; gap: 16px; align-items: start; }
+  label { display: block; font-size: .9rem; color: var(--muted); margin-bottom: 6px; }
+  input {
+    width: 100%; background: #0c1533; color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; font: 1.05rem var(--mono);
+  }
+  input::placeholder { color: #55659a; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  input.invalid { border-color: var(--error); }
+  .err { color: var(--error); font-size: .85rem; min-height: 1.3em; margin-top: 6px; }
+  .actions { display: flex; gap: 10px; padding-top: 28px; }
+  button {
+    font: 600 .95rem var(--ui); border-radius: 10px; padding: 12px 18px;
+    border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover:not(:disabled) { background: var(--blue-soft); border-color: var(--blue); }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #2f78e6; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* ---------- Binary strip: the signature element ---------- */
+  .bits { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .bits h2, .results h2 { font-size: 1rem; font-weight: 600; margin: 0 0 10px; }
+  .strip { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--mono); }
+  .octet { display: flex; gap: 2px; }
+  .bit {
+    width: 1.35rem; height: 2rem; display: grid; place-items: center;
+    border-radius: 5px; font-size: .95rem; background: var(--host); color: var(--muted);
+  }
+  .bit.net { background: var(--blue); color: #fff; }
+  .legend { display: flex; gap: 16px; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  /* ---------- Result cards ---------- */
+  .results { margin-top: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card .k { color: var(--muted); font-size: .85rem; }
+  .card .v { font: 600 1.3rem var(--mono); margin-top: 4px; word-break: break-all; }
+  .card .n { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+  .card.wide { border-left: 3px solid var(--blue); }
+  .note { margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: var(--blue-soft); font-size: .9rem; }
+  .note[hidden] { display: none; }
+  .toast { color: var(--ok); font-size: .9rem; margin-left: 4px; align-self: center; }
+  .resbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
+  footer { margin-top: 36px; color: var(--muted); font-size: .8rem; text-align: center; }
+
+  @media (max-width: 720px) {
+    .form { grid-template-columns: 1fr; }
+    .actions { padding-top: 0; }
+    .actions button { flex: 1; }
+    .bit { width: 1.05rem; height: 1.7rem; font-size: .8rem; }
+    .strip { gap: 4px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>IPv4 subnet calculator</h1>
+  <p class="sub">Enter an IPv4 address and a CIDR prefix to see the mask, network range and host capacity. Everything runs in your browser, offline.</p>
+
+  <section class="panel" aria-label="Calculator input">
+    <div class="form">
+      <div>
+        <label for="ip">IPv4 address</label>
+        <input id="ip" type="text" inputmode="decimal" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" aria-describedby="ipErr">
+        <div class="err" id="ipErr" role="alert"></div>
+      </div>
+      <div>
+        <label for="cidr">CIDR prefix (0–32)</label>
+        <input id="cidr" type="text" inputmode="numeric" placeholder="24" autocomplete="off" maxlength="2" aria-describedby="cidrErr">
+        <div class="err" id="cidrErr" role="alert"></div>
+      </div>
+      <div class="actions">
+        <button id="resetBtn" type="button">Reset</button>
+      </div>
+    </div>
+
+    <div class="bits" id="bitsBox" hidden>
+      <h2>Address in binary</h2>
+      <div class="strip" id="strip" aria-label="32-bit binary representation"></div>
+      <div class="legend">
+        <span><i style="background:var(--blue)"></i>Network bits</span>
+        <span><i style="background:var(--host)"></i>Host bits</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="results" aria-live="polite">
+    <div class="resbar">
+      <h2 id="resTitle">Results</h2>
+      <div style="display:flex;gap:6px">
+        <span class="toast" id="toast"></span>
+        <button id="copyBtn" class="primary" type="button" disabled>Copy results</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="note" id="note" hidden></div>
+  </section>
+
+  <footer>Built with HTML, CSS and vanilla JavaScript. No dependencies, no network requests.</footer>
+</div>
+
+<script>
+/* =========================================================
+   IPv4 Subnet Calculator
+   All maths uses unsigned 32-bit integers. In JavaScript the
+   bitwise operators work on signed 32-bit values, so we
+   convert with ">>> 0" to get an unsigned result.
+   ========================================================= */
+
+const $ = (id) => document.getElementById(id);
+const ipEl = $('ip'), cidrEl = $('cidr');
+
+/* ---------- Parsing & validation ---------- */
+
+/** Parse dotted-decimal text. Returns {value} (uint32) or {error}. */
+function parseIPv4(text) {
+  const s = text.trim();
+  if (!/^[0-9.]+$/.test(s)) return { error: 'Use digits and dots only, for example 192.168.1.10.' };
+  const parts = s.split('.');
+  if (parts.length !== 4) return { error: 'An IPv4 address needs exactly 4 numbers separated by dots.' };
+  let value = 0;
+  for (const p of parts) {
+    if (p === '') return { error: 'Each of the 4 parts needs a number. Check for a double or trailing dot.' };
+    if (p.length > 1 && p[0] === '0') return { error: `Remove the leading zero in "${p}".` };
+    const n = Number(p);
+    if (n > 255) return { error: `"${p}" is too large. Each part must be between 0 and 255.` };
+    value = value * 256 + n; // build the 32-bit number octet by octet
+  }
+  return { value: value >>> 0 };
+}
+
+/** Parse the CIDR prefix. Returns {value} (0-32) or {error}. */
+function parsePrefix(text) {
+  const s = text.trim().replace(/^\//, ''); // tolerate a leading "/"
+  if (!/^[0-9]+$/.test(s)) return { error: 'Enter a whole number from 0 to 32.' };
+  const n = Number(s);
+  if (n > 32) return { error: 'The prefix cannot be more than 32 for IPv4.' };
+  return { value: n };
+}
+
+/* ---------- Core calculation ---------- */
+
+/** Convert a uint32 into dotted-decimal text. */
+function toDotted(n) {
+  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+}
+
+/** Convert a uint32 into 32 binary characters. */
+function toBinary(n) {
+  return (n >>> 0).toString(2).padStart(32, '0');
+}
+
+/**
+ * Calculate every subnet value for an address and prefix.
+ * Note: in JS, `x << 32` is the same as `x << 0`, so /0 must be handled separately.
+ */
+function calculate(ip, prefix) {
+  const mask = prefix === 0 ? 0 : (0xFFFFFFFF << (32 - prefix)) >>> 0;
+  const wildcard = (~mask) >>> 0;
+  const network = (ip & mask) >>> 0;
+  const broadcast = (network | wildcard) >>> 0;
+  const total = Math.pow(2, 32 - prefix); // exact in a JS double up to 2^32
+
+  let first, last, usable, special = null;
+  if (prefix === 32) {
+    // Single host route: the network is the one address.
+    first = last = network;
+    usable = 1;
+    special = '/32 is a single-host route. The only address is the host itself, so there is no separate network or broadcast address.';
+  } else if (prefix === 31) {
+    // RFC 3021 point-to-point link: both addresses are usable hosts.
+    first = network;
+    last = broadcast;
+    usable = 2;
+    special = '/31 is a point-to-point link (RFC 3021). Both addresses are usable, so there is no network or broadcast reservation.';
+  } else {
+    first = (network + 1) >>> 0;
+    last = (broadcast - 1) >>> 0;
+    usable = total - 2; // minus network and broadcast addresses
+  }
+  return { mask, wildcard, network, broadcast, first, last, total, usable, special, prefix };
+}
+
+/* ---------- Rendering ---------- */
+
+let lastText = ''; // plain-text copy of the current results
+
+function fmt(n) { return n.toLocaleString('en-US'); }
+
+function renderResults(ip, r) {
+  const rows = [
+    ['Network address', toDotted(r.network), `${toDotted(r.network)}/${r.prefix}`, true],
+    ['Subnet mask', toDotted(r.mask), `/${r.prefix}`],
+    ['Wildcard mask', toDotted(r.wildcard), 'Inverse of the subnet mask'],
+    ['Broadcast address', toDotted(r.broadcast), r.prefix >= 31 ? 'Not used for hosts in this size' : ''],
+    ['First usable IP', toDotted(r.first), ''],
+    ['Last usable IP', toDotted(r.last), ''],
+    ['Total IP addresses', fmt(r.total), `2^${32 - r.prefix}`],
+    ['Usable hosts', fmt(r.usable), r.prefix === 32 ? 'Single host' : r.prefix === 31 ? 'Point-to-point' : 'Total minus network and broadcast'],
+  ];
+  $('grid').innerHTML = rows.map(([k, v, n, wide]) =>
+    `<div class="card${wide ? ' wide' : ''}"><div class="k">${k}</div><div class="v">${v}</div>${n ? `<div class="n">${n}</div>` : ''}</div>`
+  ).join('');
+
+  const note = $('note');
+  note.hidden = !r.special;
+  note.textContent = r.special || '';
+
+  // Binary strip: colour the first `prefix` bits as network bits.
+  const bin = toBinary(ip);
+  let html = '';
+  for (let o = 0; o < 4; o++) {
+    html += '<div class="octet">';
+    for (let b = 0; b < 8; b++) {
+      const i = o * 8 + b;
+      html += `<span class="bit${i < r.prefix ? ' net' : ''}">${bin[i]}</span>`;
+    }
+    html += '</div>';
+  }
+  $('strip').innerHTML = html;
+  $('bitsBox').hidden = false;
+
+  // Text used by the copy button
+  lastText = [`Subnet for ${toDotted(ip)}/${r.prefix}`, ...rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
+  $('copyBtn').disabled = false;
+}
+
+function renderEmpty() {
+  const labels = ['Network address', 'Subnet mask', 'Wildcard mask', 'Broadcast address',
+                  'First usable IP', 'Last usable IP', 'Total IP addresses', 'Usable hosts'];
+  $('grid').innerHTML = labels.map(k =>
+    `<div class="card"><div class="k">${k}</div><div class="v" style="color:#55659a">—</div></div>`).join('');
+  $('note').hidden = true;
+  $('bitsBox').hidden = true;
+  $('copyBtn').disabled = true;
+  lastText = '';
+}
+
+function setError(input, errEl, msg) {
+  errEl.textContent = msg || '';
+  input.classList.toggle('invalid', Boolean(msg));
+  input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+
+/* ---------- Main update, runs on every keystroke ---------- */
+
+function update() {
+  // Convenience: allow pasting "192.168.1.10/24" into the address box.
+  if (ipEl.value.includes('/')) {
+    const [a, b] = ipEl.value.split('/');
+    ipEl.value = a.trim();
+    cidrEl.value = (b || '').trim();
+  }
+
+  const ipText = ipEl.value, cidrText = cidrEl.value;
+  const ip = ipText.trim() ? parseIPv4(ipText) : null;
+  const pf = cidrText.trim() ? parsePrefix(cidrText) : null;
+
+  // Show an error only for fields the person has typed in.
+  setError(ipEl, $('ipErr'), ip && ip.error);
+  setError(cidrEl, $('cidrErr'), pf && pf.error);
+
+  if (ip && pf && !ip.error && !pf.error) {
+    renderResults(ip.value, calculate(ip.value, pf.value));
+  } else {
+    renderEmpty();
+  }
+}
+
+/* ---------- Copy & reset ---------- */
+
+function showToast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => { t.textContent = ''; }, 2000);
+}
+
+async function copyResults() {
+  if (!lastText) return;
+  try {
+    await navigator.clipboard.writeText(lastText);
+    showToast('Copied');
+  } catch (e) {
+    // Fallback for browsers that block the Clipboard API on local files.
+    const ta = document.createElement('textarea');
+    ta.value = lastText;
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    showToast(ok ? 'Copied' : 'Copy failed. Select the results and copy manually.');
+  }
+}
+
+function reset() {
+  ipEl.value = '';
+  cidrEl.value = '';
+  update();
+  ipEl.focus();
+}
+
+ipEl.addEventListener('input', update);
+cidrEl.addEventListener('input', update);
+$('copyBtn').addEventListener('click', copyResults);
+$('resetBtn').addEventListener('click', reset);
+
+renderEmpty();
+</script>
+</body>
+</html>
